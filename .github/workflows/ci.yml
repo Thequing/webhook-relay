@@ -51,6 +51,15 @@ jobs:
       - name: Run tests
         run: pytest -v
 
+      - name: Verify migrations apply to a real PostgreSQL database
+        env:
+          DATABASE_URL: postgresql+asyncpg://relay:relay@localhost:5432/relay_test
+          API_KEY: ci-key
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+
   docker:
     runs-on: ubuntu-latest
     steps:
