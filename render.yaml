@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: webhook-relay
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      # Set in the dashboard, never committed. Render's free Postgres expires
+      # after 30 days, so the database is Neon and is not declared here.
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: API_KEY
+        generateValue: true
+      - key: ENVIRONMENT
+        value: production
