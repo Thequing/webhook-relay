@@ -5,6 +5,12 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+def _validate_target_url_scheme(value: str) -> str:
+    if not value.startswith(("http://", "https://")):
+        raise ValueError("target_url must be an http:// or https:// URL")
+    return value
+
+
 class SubscriptionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     target_url: str = Field(max_length=2048)
@@ -13,9 +19,7 @@ class SubscriptionCreate(BaseModel):
     @field_validator("target_url")
     @classmethod
     def must_be_http(cls, value: str) -> str:
-        if not value.startswith(("http://", "https://")):
-            raise ValueError("target_url must be an http:// or https:// URL")
-        return value
+        return _validate_target_url_scheme(value)
 
 
 class SubscriptionUpdate(BaseModel):
@@ -23,6 +27,13 @@ class SubscriptionUpdate(BaseModel):
     target_url: str | None = None
     event_types: list[str] | None = None
     is_active: bool | None = None
+
+    @field_validator("target_url")
+    @classmethod
+    def must_be_http(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _validate_target_url_scheme(value)
 
 
 class SubscriptionRead(BaseModel):

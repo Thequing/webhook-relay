@@ -39,6 +39,43 @@ async def test_target_url_must_be_http(
     assert response.status_code == 422
 
 
+async def test_patch_target_url_must_be_http(
+    client: AsyncClient, api_headers: dict[str, str]
+) -> None:
+    created = (
+        await client.post(
+            "/subscriptions",
+            headers=api_headers,
+            json={"name": "s", "target_url": "https://x.test/hook"},
+        )
+    ).json()
+    response = await client.patch(
+        f"/subscriptions/{created['id']}",
+        headers=api_headers,
+        json={"target_url": "ftp://x.test/hook"},
+    )
+    assert response.status_code == 422
+
+
+async def test_patch_target_url_accepts_valid_url(
+    client: AsyncClient, api_headers: dict[str, str]
+) -> None:
+    created = (
+        await client.post(
+            "/subscriptions",
+            headers=api_headers,
+            json={"name": "s", "target_url": "https://x.test/hook"},
+        )
+    ).json()
+    response = await client.patch(
+        f"/subscriptions/{created['id']}",
+        headers=api_headers,
+        json={"target_url": "https://other.test/hook"},
+    )
+    assert response.status_code == 200
+    assert response.json()["target_url"] == "https://other.test/hook"
+
+
 async def test_deactivate_via_patch(
     client: AsyncClient, api_headers: dict[str, str]
 ) -> None:
