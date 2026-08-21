@@ -1,6 +1,7 @@
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Delivery, Event, Subscription
@@ -115,3 +116,61 @@ async def test_get_event_includes_its_deliveries(
     response = await client.get(f"/events/{created['id']}", headers=api_headers)
     assert response.status_code == 200
     assert len(response.json()["deliveries"]) == 1
+
+
+@pytest.fixture
+def failing_flush(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the insert fail with an IntegrityError that is NOT a duplicate key."""
+
+    async def boom(*_args: object, **_kwargs: object) -> None:
+        raise IntegrityError("INSERT INTO event", {}, Exception("check constraint"))
+
+    monkeypatch.setattr(db, "flush", boom)
+
+
+async def test_an_integrity_error_without_an_idempotency_key_surfaces(
+    db: AsyncSession, client: AsyncClient, api_headers: dict[str, str]
+) -> None:
+    """A NULL idempotency key cannot collide, so this is some other failure.
+
+    The duplicate branch must not swallow it: returning 202 here would tell the
+    caller their event was accepted when nothing was written.
+
+    The pre-existing key-less event is what makes this falsifiable. Without the
+    ``idempotency_key is None`` guard the handler would re-select on
+    ``idempotency_key == None`` -- rendered as ``IS NULL``, which matches that
+    unrelated row -- and hand the caller back somebody else's event id.
+    """
+    db.add(Event(event_type="unrelated.event", payload={}))
+    await db.commit()
+
+    async def boom(*_args: object, **_kwargs: object) -> None:
+        raise IntegrityError("INSERT INTO event", {}, Exception("check constraint"))
+
+    original_flush = db.flush
+    db.flush = boom  # type: ignore[method-assign]
+    try:
+        with pytest.raises(IntegrityError):
+            await client.post(
+                "/events",
+                json={"event_type": "order.created", "payload": {}},
+                headers=api_headers,
+            )
+    finally:
+        db.flush = original_flush  # type: ignore[method-assign]
+
+
+async def test_an_integrity_error_with_no_matching_event_surfaces(
+    client: AsyncClient, api_headers: dict[str, str], failing_flush: None
+) -> None:
+    """The key was supplied, but re-selecting finds no prior event.
+
+    So the constraint that fired was not the idempotency one. Don't fabricate a
+    response out of a row that does not exist.
+    """
+    with pytest.raises(IntegrityError):
+        await client.post(
+            "/events",
+            json={"event_type": "order.created", "payload": {}},
+            headers=api_headers | {"Idempotency-Key": "never-seen"},
+        )

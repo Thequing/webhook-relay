@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, Response, status
+from fastapi import APIRouter, Depends, Header, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,7 +38,6 @@ async def _load_with_deliveries(db: AsyncSession, event_id: int) -> EventRead:
 @router.post("", response_model=EventRead, status_code=status.HTTP_202_ACCEPTED)
 async def ingest_event(
     body: EventCreate,
-    response: Response,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: AsyncSession = Depends(get_db),
 ) -> EventRead:

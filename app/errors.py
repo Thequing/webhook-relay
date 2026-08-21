@@ -17,8 +17,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger(__name__)
 
-HTTP_422_UNPROCESSABLE = 422
-
 
 class AppError(Exception):
     """Base class for errors that map onto a deliberate HTTP response."""
@@ -48,7 +46,7 @@ class ConflictError(AppError):
 
 
 class ValidationError(AppError):
-    status_code = HTTP_422_UNPROCESSABLE
+    status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
     code = "VALIDATION_ERROR"
     message = "The request failed validation."
 
@@ -86,7 +84,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             for err in exc.errors()
         ]
         return JSONResponse(
-            status_code=HTTP_422_UNPROCESSABLE,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             content=_envelope(
                 "VALIDATION_ERROR",
                 "The request failed validation.",

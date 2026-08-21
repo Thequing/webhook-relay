@@ -69,3 +69,21 @@ def test_retry_after_parses_delta_seconds(
 def test_retry_after_outside_the_clamp_is_ignored(header: str) -> None:
     """A subscriber must not be able to pin a worker slot for an hour."""
     assert parse_retry_after(header) is None
+
+
+@pytest.mark.parametrize("header", ["  5  ", "\t5\n", " 5"])
+def test_retry_after_tolerates_surrounding_whitespace(header: str) -> None:
+    assert parse_retry_after(header) == 5
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["Wed, 21 Oct 2026 07:28:00 GMT", "Fri, 31 Dec 1999 23:59:59 GMT"],
+)
+def test_retry_after_ignores_the_http_date_form(header: str) -> None:
+    """Only delta-seconds is honored; the date form needs clock agreement.
+
+    Falling back to the backoff curve is the safe answer: an HTTP-date read
+    against a skewed clock could park a delivery for hours or fire it at once.
+    """
+    assert parse_retry_after(header) is None
