@@ -243,7 +243,7 @@ celery -A app.celery_app.celery_app beat   --loglevel=info   # third terminal
 ### Tests
 
 ```bash
-pytest          # 113 tests, no services required
+pytest          # 115 tests, no services required
 ruff check . && ruff format --check .
 ```
 

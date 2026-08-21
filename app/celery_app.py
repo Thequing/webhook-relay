@@ -4,7 +4,13 @@ from celery import Celery
 
 from app.config import settings
 
-celery_app = Celery("webhook_relay", broker=settings.redis_url)
+# ``include`` is what makes ``celery -A app.celery_app.celery_app worker``
+# actually register the tasks. Without it the worker starts with an empty
+# registry and rejects every message beat and the web process publish, because
+# nothing on the worker's import path ever reaches ``app.tasks``. The import is
+# still lazy -- Celery performs it when the app finalizes, so the web process,
+# which never touches this module at startup, does not pull in the sync engine.
+celery_app = Celery("webhook_relay", broker=settings.redis_url, include=["app.tasks"])
 
 celery_app.conf.update(
     task_serializer="json",
