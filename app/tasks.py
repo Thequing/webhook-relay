@@ -11,6 +11,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.celery_app import celery_app
@@ -133,7 +134,71 @@ def deliver(self, delivery_id: int) -> str:
         return perform_delivery(session, delivery_id).value
 
 
+def _recover(session: Session) -> dict[str, int]:
+    """Return stranded work to the queue.
+
+    Two failure modes, one sweep:
+
+    1. A worker was killed between marking a delivery IN_FLIGHT and finishing
+       it. Nothing in the system would ever free that row on its own.
+    2. A scheduled retry was lost with the broker — which is expected here,
+       because the free Redis instance is ephemeral. The delivery row and its
+       ``next_attempt_at`` survived, so the work is recoverable from Postgres
+       alone. This is what "Redis is the transport, Postgres is the truth"
+       means in practice.
+
+    Re-enqueueing is safe: delivery is at-least-once by contract, and a
+    duplicate task finds the row already terminal and exits without sending.
+    """
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(seconds=settings.stall_timeout_seconds)
+
+    # A stalled row is detected by created_at because there is no
+    # in_flight_since column. That is deliberate: an extra timestamp buys
+    # precision the five-minute cutoff does not need, and a delivery still
+    # IN_FLIGHT long after creation is stranded regardless of when it started.
+    stalled = list(
+        session.scalars(
+            select(Delivery)
+            .where(Delivery.status == DeliveryStatus.IN_FLIGHT)
+            .where(Delivery.created_at < cutoff)
+        )
+    )
+    for delivery in stalled:
+        delivery.status = DeliveryStatus.PENDING
+        delivery.next_attempt_at = now
+
+    # Flush before the second query rather than relying on autoflush, so the
+    # rows just unstalled are visibly due and get re-enqueued by the same
+    # sweep. Freeing a row without queueing it would only postpone the work
+    # to the next sweep.
+    session.flush()
+
+    overdue = list(
+        session.scalars(
+            select(Delivery)
+            .where(Delivery.status == DeliveryStatus.PENDING)
+            .where(Delivery.next_attempt_at.is_not(None))
+            .where(Delivery.next_attempt_at <= now)
+        )
+    )
+    overdue_ids = [delivery.id for delivery in overdue]
+
+    session.commit()
+
+    # Enqueue only after the commit. A task that beat the transaction would
+    # read the row in its old state and exit without doing anything.
+    for delivery_id in overdue_ids:
+        _schedule_retry(delivery_id, 0.0)
+
+    if stalled or overdue_ids:
+        logger.info(
+            "Recovery sweep: %d unstalled, %d requeued", len(stalled), len(overdue_ids)
+        )
+    return {"unstalled": len(stalled), "requeued": len(overdue_ids)}
+
+
 @celery_app.task(name="app.tasks.recover_stalled")
 def recover_stalled() -> dict[str, int]:
-    """Implemented in Task 11."""
-    return {"unstalled": 0, "requeued": 0}
+    with SyncSessionLocal() as session:
+        return _recover(session)
