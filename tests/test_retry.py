@@ -1,0 +1,63 @@
+import pytest
+
+from app.services.retry import Decision, backoff_seconds, classify, parse_retry_after
+
+
+@pytest.mark.parametrize("code", [200, 201, 202, 204, 299])
+def test_2xx_succeeds(code: int) -> None:
+    assert classify(code) is Decision.SUCCESS
+
+
+@pytest.mark.parametrize("code", [500, 502, 503, 504, 408, 429])
+def test_server_errors_and_throttling_are_retryable(code: int) -> None:
+    assert classify(code) is Decision.RETRY
+
+
+@pytest.mark.parametrize("code", [400, 401, 403, 404, 410, 422])
+def test_client_errors_are_dead_on_arrival(code: int) -> None:
+    """The subscriber said the request is wrong. Repeating it is a bug."""
+    assert classify(code) is Decision.DEAD
+
+
+def test_transport_exceptions_are_retryable() -> None:
+    assert classify(None, exception=True) is Decision.RETRY
+
+
+@pytest.mark.parametrize(
+    ("attempt", "ceiling"), [(1, 1), (2, 2), (3, 4), (4, 8), (5, 16)]
+)
+def test_backoff_stays_within_its_ceiling(attempt: int, ceiling: float) -> None:
+    for _ in range(200):
+        delay = backoff_seconds(attempt)
+        assert 0.0 <= delay <= ceiling
+
+
+def test_backoff_is_capped() -> None:
+    assert backoff_seconds(30, rand=lambda upper: upper) == 60.0
+
+
+def test_backoff_uses_full_jitter_not_a_fixed_curve() -> None:
+    """Without jitter, simultaneous failures resynchronise into herds."""
+    delays = {backoff_seconds(5) for _ in range(50)}
+    assert len(delays) > 1
+
+
+def test_backoff_rejects_non_positive_attempts() -> None:
+    with pytest.raises(ValueError):
+        backoff_seconds(0)
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [("5", 5), ("60", 60), ("1", 1), (None, None), ("", None), ("abc", None)],
+)
+def test_retry_after_parses_delta_seconds(
+    header: str | None, expected: int | None
+) -> None:
+    assert parse_retry_after(header) == expected
+
+
+@pytest.mark.parametrize("header", ["0", "-3", "61", "86400"])
+def test_retry_after_outside_the_clamp_is_ignored(header: str) -> None:
+    """A subscriber must not be able to pin a worker slot for an hour."""
+    assert parse_retry_after(header) is None
