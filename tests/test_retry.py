@@ -33,7 +33,10 @@ def test_backoff_stays_within_its_ceiling(attempt: int, ceiling: float) -> None:
 
 
 def test_backoff_is_capped() -> None:
+    # Identity function: both orderings return 60
     assert backoff_seconds(30, rand=lambda upper: upper) == 60.0
+    # Half function: only cap-before-draw (correct) returns 30
+    assert backoff_seconds(30, cap=60, rand=lambda upper: upper / 2) == 30.0
 
 
 def test_backoff_uses_full_jitter_not_a_fixed_curve() -> None:
@@ -45,6 +48,11 @@ def test_backoff_uses_full_jitter_not_a_fixed_curve() -> None:
 def test_backoff_rejects_non_positive_attempts() -> None:
     with pytest.raises(ValueError):
         backoff_seconds(0)
+
+
+def test_backoff_cap_zero_is_honored() -> None:
+    # Explicitly passed cap=0 should not be silently ignored
+    assert backoff_seconds(1, cap=0, rand=lambda upper: upper) == 0.0
 
 
 @pytest.mark.parametrize(

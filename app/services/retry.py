@@ -60,8 +60,9 @@ def backoff_seconds(
     """
     if attempt < 1:
         raise ValueError(f"attempt must be >= 1, got {attempt}")
-    ceiling = min(2 ** (attempt - 1), cap or settings.backoff_cap_seconds)
-    draw = rand or (lambda upper: random.uniform(0.0, upper))  # noqa: S311
+    cap_value = cap if cap is not None else settings.backoff_cap_seconds
+    ceiling = min(2 ** (attempt - 1), cap_value)
+    draw = rand or (lambda upper: random.uniform(0.0, upper))
     return float(draw(float(ceiling)))
 
 
