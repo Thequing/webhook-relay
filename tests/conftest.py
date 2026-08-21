@@ -59,3 +59,25 @@ async def client(db: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def api_headers() -> dict[str, str]:
+    return {"X-API-Key": os.environ["API_KEY"]}
+
+
+from app.models import Subscription  # noqa: E402
+
+
+@pytest_asyncio.fixture
+async def subscription(db: AsyncSession) -> Subscription:
+    row = Subscription(
+        name="billing",
+        target_url="https://subscriber.test/hook",
+        secret="whsec_fixture_secret",
+        event_types=["order.created"],
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return row

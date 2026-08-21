@@ -4,6 +4,7 @@ from fastapi import FastAPI
 
 from app.config import settings
 from app.errors import register_exception_handlers
+from app.routers import subscriptions
 
 app = FastAPI(
     title=settings.project_name,
@@ -15,6 +16,8 @@ app = FastAPI(
 )
 
 register_exception_handlers(app)
+
+app.include_router(subscriptions.router)
 
 
 @app.get("/health", tags=["meta"])
