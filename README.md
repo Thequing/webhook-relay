@@ -16,6 +16,18 @@ down.
 > recovery sweep exists for — a delivery scheduled before the shutdown is
 > re-enqueued from Postgres within 60 seconds of waking, not lost.
 
+**Try it.** Every protected route needs `X-API-Key`. The hosted demo uses a
+deliberately public key:
+
+```
+X-API-Key: demo-public-key
+```
+
+Paste it into the **Authorize** button on [`/docs`](https://webhook-relay-3zgr.onrender.com/docs)
+and you can drive the whole thing from the browser. See
+[Why the public demo is not an open relay](#why-the-public-demo-is-not-an-open-relay)
+for what that key can and cannot do.
+
 ---
 
 ## Architecture
@@ -60,8 +72,8 @@ The service ships its own subscriber so you can see the retry curve without
 writing a client. `POST /sink/flaky` returns `503` twice per event, then `200`.
 
 ```bash
-export KEY=dev-key-change-me
-export API=http://localhost:8000
+export KEY=demo-public-key
+export API=https://webhook-relay-3zgr.onrender.com
 
 # 1. Subscribe the built-in flaky sink.
 curl -s -X POST $API/subscriptions \
@@ -212,6 +224,30 @@ choice rather than a liability. Re-enqueueing is safe because delivery is
 at-least-once by contract — a duplicate task finds the row already terminal and
 exits without sending.
 
+### Why the public demo is not an open relay
+
+Publishing an API key for a service whose entire job is "POST this body to that
+URL" hands every reader an HTTP proxy running on someone else's account. Point a
+subscription at any host on the internet and this service will deliver to it,
+five times, with retries, from our IP.
+
+So `ALLOWED_TARGET_ORIGINS` confines it. When set, a subscription's
+`target_url` must match one of the listed origins or creation fails with a
+`422` — and `PATCH` is validated the same way, so editing a clean subscription
+into a dirty one is not a way around it. The hosted demo lists only its own
+origin, which means the published key can drive the built-in sink and nothing
+else.
+
+The comparison is origin-to-origin, never a substring test. `https://evil.test/https://ours.example`
+and `https://ours.example.evil.test` both *contain* the allowed origin and
+neither *is* it; `app/services/targets.py` normalizes scheme, host case, and
+default ports before comparing, and there are tests for both of those attacks.
+
+An empty allowlist permits everything, which is the right default for local
+development and for anyone running this privately. The restriction is
+configuration rather than a hardcoded special case — a fork sets its own origin,
+and a wrong value fails closed.
+
 **The web app is async; the worker is sync.** Celery tasks are ordinary
 synchronous functions, and driving an async SQLAlchemy session from inside one
 means an `asyncio.run()` per task: a new event loop, a new connection pool, and
@@ -249,7 +285,7 @@ celery -A app.celery_app.celery_app beat   --loglevel=info   # third terminal
 ### Tests
 
 ```bash
-pytest          # 115 tests, no services required
+pytest          # 145 tests, no services required
 ruff check . && ruff format --check .
 ```
 

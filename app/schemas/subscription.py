@@ -4,10 +4,21 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.config import settings
+from app.services.targets import is_allowed
+
 
 def _validate_target_url_scheme(value: str) -> str:
     if not value.startswith(("http://", "https://")):
         raise ValueError("target_url must be an http:// or https:// URL")
+    # Read the allowlist at call time, not import time, so a deployment can be
+    # reconfigured -- and so tests can restrict a single case.
+    allowlist = settings.target_origin_allowlist
+    if not is_allowed(value, allowlist):
+        raise ValueError(
+            "target_url origin is not permitted on this deployment. "
+            f"Allowed: {', '.join(allowlist)}"
+        )
     return value
 
 

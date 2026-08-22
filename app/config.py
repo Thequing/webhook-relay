@@ -7,6 +7,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.services.targets import normalize_origin
+
 #: Query parameters libpq understands but asyncpg does not. A hosted DSN such
 #: as Neon's carries `?sslmode=require&channel_binding=require`, which asyncpg
 #: would receive as unexpected keyword arguments and reject at startup.
@@ -43,6 +45,15 @@ class Settings(BaseSettings):
         description="Shared key required in X-API-Key. Override in production.",
     )
 
+    allowed_target_origins: str = Field(
+        default="",
+        description=(
+            "Comma-separated origins a subscription may target, e.g. "
+            "'https://relay.example'. Empty means no restriction. Set this "
+            "wherever the API key is public, or the service is an open proxy."
+        ),
+    )
+
     # Delivery policy. See the spec's retry semantics section.
     max_attempts: int = 5
     backoff_cap_seconds: int = 60
@@ -58,6 +69,19 @@ class Settings(BaseSettings):
         if value.startswith("postgresql://"):
             value = value.replace("postgresql://", "postgresql+asyncpg://", 1)
         return value
+
+    @property
+    def target_origin_allowlist(self) -> tuple[str, ...]:
+        """The parsed allowlist, normalized so comparison is origin-to-origin.
+
+        A plain comma-separated string rather than a list field: this is typed
+        into a hosting dashboard by hand, and pydantic-settings would want JSON
+        for a list, which is a quoting hazard for no benefit.
+        """
+        parsed = (
+            normalize_origin(entry) for entry in self.allowed_target_origins.split(",")
+        )
+        return tuple(origin for origin in parsed if origin)
 
     @property
     def is_sqlite(self) -> bool:

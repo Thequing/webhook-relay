@@ -11,7 +11,16 @@ services:
         sync: false
       - key: REDIS_URL
         sync: false
+      # Dashboard-set, not generated: the hosted demo publishes a
+      # deliberately-public key in the README so recruiters can drive /docs,
+      # and generateValue would make a random one nobody can use. That is only
+      # safe because ALLOWED_TARGET_ORIGINS below confines every delivery to
+      # this service's own sink.
       - key: API_KEY
-        generateValue: true
+        sync: false
+      # Change this if you fork and deploy your own. A wrong value fails
+      # closed -- every subscription is rejected -- rather than open.
+      - key: ALLOWED_TARGET_ORIGINS
+        value: https://webhook-relay-3zgr.onrender.com
       - key: ENVIRONMENT
         value: production
