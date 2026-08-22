@@ -7,8 +7,14 @@ append-only attempt log, and a dead-letter queue you can inspect and replay.
 The interesting part is not the CRUD. It is what happens when the subscriber is
 down.
 
-- **Live API:** _(set after deploy)_ · **Interactive docs:** `/docs`
-- **Health:** `GET /health`
+- **Live API:** <https://webhook-relay-3zgr.onrender.com> · **Interactive docs:** [`/docs`](https://webhook-relay-3zgr.onrender.com/docs)
+- **Health:** <https://webhook-relay-3zgr.onrender.com/health>
+
+> Running on Render's free tier, so the first request after ~15 minutes of
+> inactivity wakes the container and takes up to a minute. Hit `/health` first.
+> While it sleeps the worker and beat sleep too, which is exactly the case the
+> recovery sweep exists for — a delivery scheduled before the shutdown is
+> re-enqueued from Postgres within 60 seconds of waking, not lost.
 
 ---
 
